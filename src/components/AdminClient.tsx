@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, IdCard, RefreshCw, X } from "lucide-react";
 import {
   GRIEVANCE_STATUSES,
@@ -10,6 +10,14 @@ import {
   type StatsDTO,
   type VendorDTO,
 } from "@/lib/constants";
+import {
+  hasLocalOverrides,
+  mergeGrievancesWithLocal,
+  mergeVendorsWithLocal,
+  recomputeStatsClient,
+  saveGrievanceStatusLocally,
+  saveVendorStatusLocally,
+} from "@/lib/localCache";
 import { MiniCartAvatar } from "./ThelaIllustrations";
 import { GrievanceStatusPill, VendorStatusPill } from "./StatusPill";
 import { IdCardModal } from "./IdCardModal";
@@ -52,19 +60,48 @@ export function AdminClient({
         fetch("/api/vendors", { cache: "no-store" }),
         fetch("/api/grievances", { cache: "no-store" }),
       ]);
-      if (sRes.ok) setStats(await sRes.json());
-      if (vRes.ok) {
-        const vd = await vRes.json();
-        setVendors(vd.vendors ?? []);
-      }
-      if (gRes.ok) {
-        const gd = await gRes.json();
-        setGrievances(gd.grievances ?? []);
-      }
+      const baseStats: StatsDTO | null = sRes.ok ? await sRes.json() : null;
+      const mergedVendors = vRes.ok
+        ? mergeVendorsWithLocal(((await vRes.json()).vendors ?? []) as VendorDTO[])
+        : vendors;
+      const mergedGrievances = gRes.ok
+        ? mergeGrievancesWithLocal(
+            ((await gRes.json()).grievances ?? []) as GrievanceDTO[]
+          )
+        : grievances;
+
+      setVendors(mergedVendors);
+      setGrievances(mergedGrievances);
+      setStats(
+        recomputeStatsClient(
+          mergedVendors,
+          baseStats?.activeSchemes ?? stats.activeSchemes,
+          mergedGrievances
+        )
+      );
     } finally {
       setSyncing(false);
     }
   };
+
+  useEffect(() => {
+    if (!hasLocalOverrides()) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const mergedV = mergeVendorsWithLocal(initialVendors);
+      const mergedG = mergeGrievancesWithLocal(initialGrievances);
+      setVendors(mergedV);
+      setGrievances(mergedG);
+      setStats(
+        recomputeStatsClient(mergedV, initialStats.activeSchemes, mergedG)
+      );
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const updateVendorStatus = async (
     vendor: VendorDTO,
@@ -80,6 +117,10 @@ export function AdminClient({
       if (!res.ok) {
         showToast("Could not update vendor status.");
         return;
+      }
+      const data = await res.json();
+      if (data.source === "fallback") {
+        saveVendorStatusLocally(vendor.vendorCode, status);
       }
       await refreshAll();
       showToast(
@@ -104,6 +145,10 @@ export function AdminClient({
       if (!res.ok) {
         showToast("Could not update ticket.");
         return;
+      }
+      const data = await res.json();
+      if (data.source === "fallback") {
+        saveGrievanceStatusLocally(grievance.ticketCode, status);
       }
       await refreshAll();
       showToast(`${grievance.ticketCode} moved to ${status.replace("_", " ")}.`);

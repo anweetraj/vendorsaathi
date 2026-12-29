@@ -1,12 +1,29 @@
-import { prisma } from "./prisma";
+import { getPrisma } from "./prisma";
 import {
-  BENGALURU_ZONES,
   type GrievanceDTO,
   type SchemeDTO,
   type SchemeQuestion,
   type StatsDTO,
   type VendorDTO,
 } from "./constants";
+import {
+  computeStatsFromLists,
+  fallbackCreateGrievance,
+  fallbackCreateVendor,
+  fallbackDeleteVendor,
+  fallbackFindGrievance,
+  fallbackFindVendor,
+  fallbackGetStats,
+  fallbackListGrievances,
+  fallbackListSchemes,
+  fallbackListVendors,
+  fallbackUpdateGrievance,
+  fallbackUpdateVendor,
+  filterGrievancesList,
+  filterVendorsList,
+  nextTicketCode,
+  nextVendorCode,
+} from "./fallbackStore";
 
 function serializeVendor(v: {
   id: string;
@@ -63,56 +80,60 @@ function safeParseJson<T>(raw: string, fallback: T): T {
 }
 
 export async function getStats(): Promise<StatsDTO> {
-  const [vendors, activeSchemes, grievances] = await Promise.all([
-    prisma.vendor.findMany({
-      select: { status: true, zone: true, category: true },
-    }),
-    prisma.scheme.count({ where: { active: true } }),
-    prisma.grievance.findMany({
-      select: { status: true },
-    }),
-  ]);
-
-  const zoneCounts: Record<string, number> = {};
-  for (const zone of BENGALURU_ZONES) {
-    zoneCounts[zone] = 0;
+  const client = getPrisma();
+  if (!client) {
+    return fallbackGetStats();
   }
+  try {
+    const [vendors, activeSchemes, grievances] = await Promise.all([
+      client.vendor.findMany({
+        select: { status: true, zone: true, category: true },
+      }),
+      client.scheme.count({ where: { active: true } }),
+      client.grievance.findMany({
+        select: { status: true },
+      }),
+    ]);
 
-  const categoryCounts: Record<string, number> = {};
-
-  let verifiedVendors = 0;
-  let pendingVendors = 0;
-  let rejectedVendors = 0;
-  for (const v of vendors) {
-    if (v.status === "VERIFIED") verifiedVendors++;
-    else if (v.status === "PENDING") pendingVendors++;
-    else if (v.status === "REJECTED") rejectedVendors++;
-    zoneCounts[v.zone] = (zoneCounts[v.zone] ?? 0) + 1;
-    categoryCounts[v.category] = (categoryCounts[v.category] ?? 0) + 1;
+    return computeStatsFromLists(
+      vendors.map((v) => ({
+        id: "",
+        vendorCode: "",
+        fullName: "",
+        phone: "",
+        aadhaarLast4: "",
+        stallName: "",
+        category: v.category,
+        zone: v.zone,
+        landmark: null,
+        operatingHours: "",
+        yearsActive: 0,
+        status: v.status,
+        svanidhiEligible: true,
+        fssaiRegistered: false,
+        issuedAt: "",
+        updatedAt: "",
+      })),
+      activeSchemes,
+      grievances.map((g) => ({
+        id: "",
+        ticketCode: "",
+        vendorName: "",
+        vendorCode: null,
+        vendorId: null,
+        zone: "",
+        category: "",
+        description: "",
+        status: g.status,
+        resolutionNote: null,
+        createdAt: "",
+        updatedAt: "",
+      }))
+    );
+  } catch (err) {
+    console.warn("getStats fallback to in-memory seed data:", err);
+    return fallbackGetStats();
   }
-
-  let openGrievances = 0;
-  let inReviewGrievances = 0;
-  let resolvedGrievances = 0;
-  for (const g of grievances) {
-    if (g.status === "OPEN") openGrievances++;
-    else if (g.status === "IN_REVIEW") inReviewGrievances++;
-    else if (g.status === "RESOLVED") resolvedGrievances++;
-  }
-
-  return {
-    totalVendors: vendors.length,
-    verifiedVendors,
-    pendingVendors,
-    rejectedVendors,
-    activeSchemes,
-    totalGrievances: grievances.length,
-    openGrievances,
-    inReviewGrievances,
-    resolvedGrievances,
-    zoneCounts,
-    categoryCounts,
-  };
 }
 
 export async function listVendors(filters?: {
@@ -121,62 +142,197 @@ export async function listVendors(filters?: {
   zone?: string | null;
   status?: string | null;
 }): Promise<VendorDTO[]> {
-  const where: Record<string, unknown> = {};
-
-  if (filters?.category && filters.category !== "ALL") {
-    where.category = filters.category;
+  const client = getPrisma();
+  if (!client) {
+    return fallbackListVendors(filters);
   }
-  if (filters?.zone && filters.zone !== "ALL") {
-    where.zone = filters.zone;
+  try {
+    const where: Record<string, unknown> = {};
+    if (filters?.category && filters.category !== "ALL") {
+      where.category = filters.category;
+    }
+    if (filters?.zone && filters.zone !== "ALL") {
+      where.zone = filters.zone;
+    }
+    if (filters?.status && filters.status !== "ALL") {
+      where.status = filters.status;
+    }
+
+    const rows = await client.vendor.findMany({
+      where,
+      orderBy: [{ issuedAt: "desc" }],
+    });
+    return filterVendorsList(rows.map(serializeVendor), filters);
+  } catch (err) {
+    console.warn("listVendors fallback to in-memory seed data:", err);
+    return fallbackListVendors(filters);
   }
-  if (filters?.status && filters.status !== "ALL") {
-    where.status = filters.status;
+}
+
+export async function findVendorSafe(
+  idOrCode: string
+): Promise<VendorDTO | null> {
+  const client = getPrisma();
+  if (!client) {
+    return fallbackFindVendor(idOrCode);
   }
+  try {
+    const row = await client.vendor.findFirst({
+      where: {
+        OR: [{ id: idOrCode }, { vendorCode: idOrCode }],
+      },
+    });
+    return row ? serializeVendor(row) : fallbackFindVendor(idOrCode);
+  } catch (err) {
+    console.warn("findVendorSafe fallback:", err);
+    return fallbackFindVendor(idOrCode);
+  }
+}
 
-  const rows = await prisma.vendor.findMany({
-    where,
-    orderBy: [{ issuedAt: "desc" }],
-  });
+export async function createVendorSafe(input: {
+  fullName: string;
+  phone: string;
+  aadhaarLast4: string;
+  stallName: string;
+  category: string;
+  zone: string;
+  landmark?: string | null;
+  operatingHours: string;
+  yearsActive?: number;
+  fssaiRegistered?: boolean;
+}): Promise<{ vendor: VendorDTO; source: "db" | "fallback" }> {
+  const client = getPrisma();
+  if (!client) {
+    return { vendor: fallbackCreateVendor(input), source: "fallback" };
+  }
+  try {
+    const existing = await client.vendor.findMany({
+      select: { vendorCode: true },
+    });
+    const vendorCode = nextVendorCode(existing);
+    const created = await client.vendor.create({
+      data: {
+        vendorCode,
+        fullName: input.fullName,
+        phone: input.phone,
+        aadhaarLast4: input.aadhaarLast4,
+        stallName: input.stallName,
+        category: input.category,
+        zone: input.zone,
+        landmark: input.landmark ? input.landmark : null,
+        operatingHours: input.operatingHours,
+        yearsActive: input.yearsActive ?? 1,
+        fssaiRegistered: input.fssaiRegistered ?? false,
+        status: "PENDING",
+        svanidhiEligible: true,
+      },
+    });
+    return { vendor: serializeVendor(created), source: "db" };
+  } catch (err) {
+    console.warn("createVendorSafe fallback:", err);
+    return { vendor: fallbackCreateVendor(input), source: "fallback" };
+  }
+}
 
-  const q = filters?.search?.trim().toLowerCase();
-  const filtered = q
-    ? rows.filter(
-        (v) =>
-          v.fullName.toLowerCase().includes(q) ||
-          v.stallName.toLowerCase().includes(q) ||
-          v.vendorCode.toLowerCase().includes(q) ||
-          v.zone.toLowerCase().includes(q) ||
-          v.category.toLowerCase().includes(q) ||
-          (v.landmark ?? "").toLowerCase().includes(q)
-      )
-    : rows;
+export async function updateVendorSafe(
+  idOrCode: string,
+  patch: Partial<
+    Pick<
+      VendorDTO,
+      | "status"
+      | "svanidhiEligible"
+      | "fssaiRegistered"
+      | "stallName"
+      | "operatingHours"
+      | "landmark"
+    >
+  >
+): Promise<{ vendor: VendorDTO | null; source: "db" | "fallback" }> {
+  const client = getPrisma();
+  if (!client) {
+    return { vendor: fallbackUpdateVendor(idOrCode, patch), source: "fallback" };
+  }
+  try {
+    const existing = await client.vendor.findFirst({
+      where: {
+        OR: [{ id: idOrCode }, { vendorCode: idOrCode }],
+      },
+    });
+    if (!existing) {
+      return {
+        vendor: fallbackUpdateVendor(idOrCode, patch),
+        source: "fallback",
+      };
+    }
+    const updated = await client.vendor.update({
+      where: { id: existing.id },
+      data: patch,
+    });
+    return { vendor: serializeVendor(updated), source: "db" };
+  } catch (err) {
+    console.warn("updateVendorSafe fallback:", err);
+    return { vendor: fallbackUpdateVendor(idOrCode, patch), source: "fallback" };
+  }
+}
 
-  return filtered.map(serializeVendor);
+export async function deleteVendorSafe(
+  idOrCode: string
+): Promise<{ deletedId: string | null; source: "db" | "fallback" }> {
+  const client = getPrisma();
+  if (!client) {
+    return { deletedId: fallbackDeleteVendor(idOrCode), source: "fallback" };
+  }
+  try {
+    const existing = await client.vendor.findFirst({
+      where: {
+        OR: [{ id: idOrCode }, { vendorCode: idOrCode }],
+      },
+    });
+    if (!existing) {
+      return { deletedId: fallbackDeleteVendor(idOrCode), source: "fallback" };
+    }
+    await client.vendor.delete({ where: { id: existing.id } });
+    return { deletedId: existing.id, source: "db" };
+  } catch (err) {
+    console.warn("deleteVendorSafe fallback:", err);
+    return { deletedId: fallbackDeleteVendor(idOrCode), source: "fallback" };
+  }
 }
 
 export async function listSchemes(): Promise<SchemeDTO[]> {
-  const rows = await prisma.scheme.findMany({
-    where: { active: true },
-    orderBy: { sortOrder: "asc" },
-  });
-
-  return rows.map((s) => ({
-    id: s.id,
-    slug: s.slug,
-    title: s.title,
-    shortTitle: s.shortTitle,
-    ministry: s.ministry,
-    benefitHeadline: s.benefitHeadline,
-    summary: s.summary,
-    description: s.description,
-    maxBenefit: s.maxBenefit,
-    category: s.category,
-    active: s.active,
-    documents: safeParseJson<string[]>(s.documents, []),
-    questions: safeParseJson<SchemeQuestion[]>(s.questions, []),
-    officialUrl: s.officialUrl,
-    sortOrder: s.sortOrder,
-  }));
+  const client = getPrisma();
+  if (!client) {
+    return fallbackListSchemes();
+  }
+  try {
+    const rows = await client.scheme.findMany({
+      where: { active: true },
+      orderBy: { sortOrder: "asc" },
+    });
+    if (rows.length === 0) {
+      return fallbackListSchemes();
+    }
+    return rows.map((s) => ({
+      id: s.id,
+      slug: s.slug,
+      title: s.title,
+      shortTitle: s.shortTitle,
+      ministry: s.ministry,
+      benefitHeadline: s.benefitHeadline,
+      summary: s.summary,
+      description: s.description,
+      maxBenefit: s.maxBenefit,
+      category: s.category,
+      active: s.active,
+      documents: safeParseJson<string[]>(s.documents, []),
+      questions: safeParseJson<SchemeQuestion[]>(s.questions, []),
+      officialUrl: s.officialUrl,
+      sortOrder: s.sortOrder,
+    }));
+  } catch (err) {
+    console.warn("listSchemes fallback to in-memory seed data:", err);
+    return fallbackListSchemes();
+  }
 }
 
 export async function listGrievances(filters?: {
@@ -184,33 +340,131 @@ export async function listGrievances(filters?: {
   category?: string | null;
   search?: string | null;
 }): Promise<GrievanceDTO[]> {
-  const where: Record<string, unknown> = {};
-  if (filters?.status && filters.status !== "ALL") {
-    where.status = filters.status;
+  const client = getPrisma();
+  if (!client) {
+    return fallbackListGrievances(filters);
   }
-  if (filters?.category && filters.category !== "ALL") {
-    where.category = filters.category;
+  try {
+    const where: Record<string, unknown> = {};
+    if (filters?.status && filters.status !== "ALL") {
+      where.status = filters.status;
+    }
+    if (filters?.category && filters.category !== "ALL") {
+      where.category = filters.category;
+    }
+
+    const rows = await client.grievance.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+    });
+    return filterGrievancesList(rows.map(serializeGrievance), filters);
+  } catch (err) {
+    console.warn("listGrievances fallback to in-memory seed data:", err);
+    return fallbackListGrievances(filters);
   }
+}
 
-  const rows = await prisma.grievance.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-  });
+export async function findGrievanceSafe(
+  idOrCode: string
+): Promise<GrievanceDTO | null> {
+  const client = getPrisma();
+  if (!client) {
+    return fallbackFindGrievance(idOrCode);
+  }
+  try {
+    const row = await client.grievance.findFirst({
+      where: {
+        OR: [{ id: idOrCode }, { ticketCode: idOrCode.toUpperCase() }],
+      },
+    });
+    return row ? serializeGrievance(row) : fallbackFindGrievance(idOrCode);
+  } catch (err) {
+    console.warn("findGrievanceSafe fallback:", err);
+    return fallbackFindGrievance(idOrCode);
+  }
+}
 
-  const q = filters?.search?.trim().toLowerCase();
-  const filtered = q
-    ? rows.filter(
-        (g) =>
-          g.ticketCode.toLowerCase().includes(q) ||
-          g.vendorName.toLowerCase().includes(q) ||
-          (g.vendorCode ?? "").toLowerCase().includes(q) ||
-          g.category.toLowerCase().includes(q) ||
-          g.zone.toLowerCase().includes(q) ||
-          g.description.toLowerCase().includes(q)
-      )
-    : rows;
+export async function createGrievanceSafe(input: {
+  vendorName: string;
+  vendorCode?: string | null;
+  zone: string;
+  category: string;
+  description: string;
+}): Promise<{ grievance: GrievanceDTO; source: "db" | "fallback" }> {
+  const client = getPrisma();
+  if (!client) {
+    return { grievance: fallbackCreateGrievance(input), source: "fallback" };
+  }
+  try {
+    const existing = await client.grievance.findMany({
+      select: { ticketCode: true },
+    });
+    const ticketCode = nextTicketCode(existing);
+    let matchedVendorId: string | null = null;
+    const normalizedCode = input.vendorCode?.trim().toUpperCase() || null;
 
-  return filtered.map(serializeGrievance);
+    if (normalizedCode) {
+      const found = await client.vendor.findUnique({
+        where: { vendorCode: normalizedCode },
+        select: { id: true },
+      });
+      matchedVendorId = found?.id ?? null;
+    }
+
+    const created = await client.grievance.create({
+      data: {
+        ticketCode,
+        vendorName: input.vendorName,
+        vendorCode: normalizedCode,
+        vendorId: matchedVendorId,
+        zone: input.zone,
+        category: input.category,
+        description: input.description,
+        status: "OPEN",
+      },
+    });
+    return { grievance: serializeGrievance(created), source: "db" };
+  } catch (err) {
+    console.warn("createGrievanceSafe fallback:", err);
+    return { grievance: fallbackCreateGrievance(input), source: "fallback" };
+  }
+}
+
+export async function updateGrievanceSafe(
+  idOrCode: string,
+  patch: Partial<Pick<GrievanceDTO, "status" | "resolutionNote">>
+): Promise<{ grievance: GrievanceDTO | null; source: "db" | "fallback" }> {
+  const client = getPrisma();
+  if (!client) {
+    return {
+      grievance: fallbackUpdateGrievance(idOrCode, patch),
+      source: "fallback",
+    };
+  }
+  try {
+    const existing = await client.grievance.findFirst({
+      where: {
+        OR: [{ id: idOrCode }, { ticketCode: idOrCode.toUpperCase() }],
+      },
+    });
+    if (!existing) {
+      return {
+        grievance: fallbackUpdateGrievance(idOrCode, patch),
+        source: "fallback",
+      };
+    }
+    const updated = await client.grievance.update({
+      where: { id: existing.id },
+      data: patch,
+    });
+    return { grievance: serializeGrievance(updated), source: "db" };
+  } catch (err) {
+    console.warn("updateGrievanceSafe fallback:", err);
+    return {
+      grievance: fallbackUpdateGrievance(idOrCode, patch),
+      source: "fallback",
+    };
+  }
 }
 
 export { serializeVendor, serializeGrievance };

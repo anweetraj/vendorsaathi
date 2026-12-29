@@ -10,6 +10,10 @@ import {
   type VendorDTO,
 } from "@/lib/constants";
 import { getCartStyle } from "@/lib/marketTheme";
+import {
+  filterVendorsClient,
+  mergeVendorsWithLocal,
+} from "@/lib/localCache";
 import { MiniCartAvatar } from "./ThelaIllustrations";
 import { VendorStatusPill } from "./StatusPill";
 import { IdCardModal } from "./IdCardModal";
@@ -39,18 +43,18 @@ export function DirectoryMarketClient({
     async (q: string, cat: string, z: string, verified: boolean) => {
       setLoading(true);
       try {
-        const params = new URLSearchParams();
-        if (q.trim()) params.set("search", q.trim());
-        if (cat !== "ALL") params.set("category", cat);
-        if (z !== "ALL") params.set("zone", z);
-        if (verified) params.set("status", "VERIFIED");
-
-        const res = await fetch(`/api/vendors?${params.toString()}`, {
-          cache: "no-store",
-        });
+        const res = await fetch("/api/vendors", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        setVendors(data.vendors ?? []);
+        const merged = mergeVendorsWithLocal(data.vendors ?? []);
+        setVendors(
+          filterVendorsClient(merged, {
+            search: q,
+            category: cat,
+            zone: z,
+            onlyVerified: verified,
+          })
+        );
       } finally {
         setLoading(false);
       }

@@ -1,36 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { serializeVendor } from "@/lib/data";
+import {
+  deleteVendorSafe,
+  findVendorSafe,
+  updateVendorSafe,
+} from "@/lib/data";
 import { updateVendorSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
-
-async function findVendor(idOrCode: string) {
-  return prisma.vendor.findFirst({
-    where: {
-      OR: [{ id: idOrCode }, { vendorCode: idOrCode }],
-    },
-  });
-}
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const { id } = await context.params;
-    const vendor = await findVendor(id);
-    if (!vendor) {
-      return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
-    }
-    return NextResponse.json({ vendor: serializeVendor(vendor) });
-  } catch (err) {
-    console.error("GET /api/vendors/[id] error:", err);
-    return NextResponse.json(
-      { error: "Failed to fetch vendor" },
-      { status: 500 }
-    );
+  const { id } = await context.params;
+  const vendor = await findVendorSafe(id);
+  if (!vendor) {
+    return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
   }
+  return NextResponse.json({ vendor });
 }
 
 export async function PATCH(
@@ -61,45 +48,29 @@ export async function PATCH(
     );
   }
 
-  try {
-    const { id } = await context.params;
-    const existing = await findVendor(id);
-    if (!existing) {
-      return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
-    }
-
-    const updated = await prisma.vendor.update({
-      where: { id: existing.id },
-      data: parsed.data,
-    });
-
-    return NextResponse.json({ vendor: serializeVendor(updated) });
-  } catch (err) {
-    console.error("PATCH /api/vendors/[id] error:", err);
-    return NextResponse.json(
-      { error: "Failed to update vendor" },
-      { status: 500 }
-    );
+  const { id } = await context.params;
+  const { vendor, source } = await updateVendorSafe(id, parsed.data);
+  if (!vendor) {
+    return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
   }
+
+  return NextResponse.json(
+    { vendor, source },
+    { headers: { "x-data-source": source } }
+  );
 }
 
 export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const { id } = await context.params;
-    const existing = await findVendor(id);
-    if (!existing) {
-      return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
-    }
-    await prisma.vendor.delete({ where: { id: existing.id } });
-    return NextResponse.json({ deleted: true, id: existing.id });
-  } catch (err) {
-    console.error("DELETE /api/vendors/[id] error:", err);
-    return NextResponse.json(
-      { error: "Failed to delete vendor" },
-      { status: 500 }
-    );
+  const { id } = await context.params;
+  const { deletedId, source } = await deleteVendorSafe(id);
+  if (!deletedId) {
+    return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
   }
+  return NextResponse.json(
+    { deleted: true, id: deletedId, source },
+    { headers: { "x-data-source": source } }
+  );
 }

@@ -17,6 +17,7 @@ import {
   type VendorDTO,
 } from "@/lib/constants";
 import { getCartStyle } from "@/lib/marketTheme";
+import { saveVendorLocally } from "@/lib/localCache";
 import { MiniCartAvatar } from "./ThelaIllustrations";
 import { DigitalIdCard } from "./DigitalIdCard";
 
@@ -108,7 +109,11 @@ export function RegisterMarketClient({
         setError(msg);
         return;
       }
-      setCreatedVendor(data.vendor as VendorDTO);
+      const vendor = data.vendor as VendorDTO;
+      if (data.source === "fallback") {
+        saveVendorLocally(vendor);
+      }
+      setCreatedVendor(vendor);
     } catch {
       setError("Network error while saving your cart. Please try again.");
     } finally {

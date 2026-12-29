@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -16,9 +16,17 @@ import {
   BENGALURU_ZONES,
   ZONE_METADATA,
   cn,
+  type GrievanceDTO,
   type StatsDTO,
+  type VendorDTO,
 } from "@/lib/constants";
 import { useLanguage } from "@/lib/i18n";
+import {
+  hasLocalOverrides,
+  mergeGrievancesWithLocal,
+  mergeVendorsWithLocal,
+  recomputeStatsClient,
+} from "@/lib/localCache";
 import { HERO_CART_TABS, getCartStyle } from "@/lib/marketTheme";
 import { InteractiveThelaHero, MiniCartAvatar } from "./ThelaIllustrations";
 
@@ -26,9 +34,31 @@ interface HomeMarketClientProps {
   stats: StatsDTO;
 }
 
-export function HomeMarketClient({ stats }: HomeMarketClientProps) {
+export function HomeMarketClient({ stats: initialStats }: HomeMarketClientProps) {
   const { t } = useLanguage();
   const [heroCategory, setHeroCategory] = useState<string>("Street Food");
+  const [stats, setStats] = useState<StatsDTO>(initialStats);
+
+  useEffect(() => {
+    if (!hasLocalOverrides()) return;
+    Promise.all([
+      fetch("/api/vendors", { cache: "no-store" }),
+      fetch("/api/grievances", { cache: "no-store" }),
+    ])
+      .then(async ([vRes, gRes]) => {
+        if (!vRes.ok || !gRes.ok) return;
+        const vd = await vRes.json();
+        const gd = await gRes.json();
+        const mergedV = mergeVendorsWithLocal((vd.vendors ?? []) as VendorDTO[]);
+        const mergedG = mergeGrievancesWithLocal(
+          (gd.grievances ?? []) as GrievanceDTO[]
+        );
+        setStats(
+          recomputeStatsClient(mergedV, initialStats.activeSchemes, mergedG)
+        );
+      })
+      .catch(() => {});
+  }, [initialStats.activeSchemes]);
 
   const quickActions = [
     {

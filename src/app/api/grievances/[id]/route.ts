@@ -1,39 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { serializeGrievance } from "@/lib/data";
+import { findGrievanceSafe, updateGrievanceSafe } from "@/lib/data";
 import { updateGrievanceSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
-
-async function findGrievance(idOrCode: string) {
-  return prisma.grievance.findFirst({
-    where: {
-      OR: [{ id: idOrCode }, { ticketCode: idOrCode.toUpperCase() }],
-    },
-  });
-}
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const { id } = await context.params;
-    const grievance = await findGrievance(id);
-    if (!grievance) {
-      return NextResponse.json(
-        { error: "Grievance not found" },
-        { status: 404 }
-      );
-    }
-    return NextResponse.json({ grievance: serializeGrievance(grievance) });
-  } catch (err) {
-    console.error("GET /api/grievances/[id] error:", err);
+  const { id } = await context.params;
+  const grievance = await findGrievanceSafe(id);
+  if (!grievance) {
     return NextResponse.json(
-      { error: "Failed to fetch grievance" },
-      { status: 500 }
+      { error: "Grievance not found" },
+      { status: 404 }
     );
   }
+  return NextResponse.json({ grievance });
 }
 
 export async function PATCH(
@@ -64,27 +47,17 @@ export async function PATCH(
     );
   }
 
-  try {
-    const { id } = await context.params;
-    const existing = await findGrievance(id);
-    if (!existing) {
-      return NextResponse.json(
-        { error: "Grievance not found" },
-        { status: 404 }
-      );
-    }
-
-    const updated = await prisma.grievance.update({
-      where: { id: existing.id },
-      data: parsed.data,
-    });
-
-    return NextResponse.json({ grievance: serializeGrievance(updated) });
-  } catch (err) {
-    console.error("PATCH /api/grievances/[id] error:", err);
+  const { id } = await context.params;
+  const { grievance, source } = await updateGrievanceSafe(id, parsed.data);
+  if (!grievance) {
     return NextResponse.json(
-      { error: "Failed to update grievance" },
-      { status: 500 }
+      { error: "Grievance not found" },
+      { status: 404 }
     );
   }
+
+  return NextResponse.json(
+    { grievance, source },
+    { headers: { "x-data-source": source } }
+  );
 }

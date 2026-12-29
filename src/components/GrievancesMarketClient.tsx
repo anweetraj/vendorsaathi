@@ -10,6 +10,10 @@ import {
   type GrievanceDTO,
 } from "@/lib/constants";
 import { GRIEVANCE_ISSUE_CHIPS } from "@/lib/marketTheme";
+import {
+  mergeGrievancesWithLocal,
+  saveGrievanceLocally,
+} from "@/lib/localCache";
 import { GrievanceStatusPill } from "./StatusPill";
 
 export function GrievancesMarketClient({
@@ -35,15 +39,26 @@ export function GrievancesMarketClient({
   const fetchList = useCallback(async (st: string, q: string) => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (st !== "ALL") params.set("status", st);
-      if (q.trim()) params.set("search", q.trim());
-      const res = await fetch(`/api/grievances?${params.toString()}`, {
-        cache: "no-store",
-      });
+      const res = await fetch("/api/grievances", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setGrievances(data.grievances ?? []);
+      let list = mergeGrievancesWithLocal(data.grievances ?? []);
+      if (st !== "ALL") {
+        list = list.filter((g) => g.status === st);
+      }
+      const query = q.trim().toLowerCase();
+      if (query) {
+        list = list.filter(
+          (g) =>
+            g.ticketCode.toLowerCase().includes(query) ||
+            g.vendorName.toLowerCase().includes(query) ||
+            (g.vendorCode ?? "").toLowerCase().includes(query) ||
+            g.category.toLowerCase().includes(query) ||
+            g.zone.toLowerCase().includes(query) ||
+            g.description.toLowerCase().includes(query)
+        );
+      }
+      setGrievances(list);
     } finally {
       setLoading(false);
     }
@@ -94,6 +109,9 @@ export function GrievancesMarketClient({
       }
 
       const ticket = data.grievance as GrievanceDTO;
+      if (data.source === "fallback") {
+        saveGrievanceLocally(ticket);
+      }
       setCreatedTicket(ticket);
       setVendorName("");
       setVendorCode("");
