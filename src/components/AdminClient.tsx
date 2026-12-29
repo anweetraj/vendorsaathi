@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, IdCard, RefreshCw, X } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  Eye,
+  EyeOff,
+  IdCard,
+  Lock,
+  LogOut,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import {
   GRIEVANCE_STATUSES,
   cn,
@@ -22,6 +32,9 @@ import { MiniCartAvatar } from "./ThelaIllustrations";
 import { GrievanceStatusPill, VendorStatusPill } from "./StatusPill";
 import { IdCardModal } from "./IdCardModal";
 
+const ADMIN_SESSION_KEY = "vendorsaathi_admin_unlocked_v1";
+const ADMIN_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "admin123";
+
 interface AdminClientProps {
   initialStats: StatsDTO;
   initialVendors: VendorDTO[];
@@ -33,6 +46,12 @@ export function AdminClient({
   initialVendors,
   initialGrievances,
 }: AdminClientProps) {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [stats, setStats] = useState<StatsDTO>(initialStats);
   const [vendors, setVendors] = useState<VendorDTO[]>(initialVendors);
   const [grievances, setGrievances] =
@@ -82,6 +101,52 @@ export function AdminClient({
     } finally {
       setSyncing(false);
     }
+  };
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        if (window.sessionStorage.getItem(ADMIN_SESSION_KEY) === "1") {
+          setUnlocked(true);
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+      setAuthChecked(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordInput === ADMIN_PASSWORD) {
+      try {
+        window.sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
+      } catch {
+        // Ignore storage access errors
+      }
+      setUnlocked(true);
+      setPasswordInput("");
+      setAuthError(null);
+    } else {
+      setAuthError("Incorrect admin password. Please try again.");
+    }
+  };
+
+  const handleLock = () => {
+    try {
+      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+    setUnlocked(false);
+    setPasswordInput("");
+    setShowPassword(false);
+    setAuthError(null);
   };
 
   useEffect(() => {
@@ -182,6 +247,92 @@ export function AdminClient({
     { label: "Resolved", value: stats.resolvedGrievances, bg: "#DBEAFE" },
   ];
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#FFF9EE] bg-paper-dots flex items-center justify-center p-4">
+        <div className="sticker rounded-3xl bg-white px-6 py-4 font-mono text-xs font-bold text-[#1F1A17]">
+          Checking admin session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!unlocked) {
+    return (
+      <div className="min-h-[80vh] bg-[#FFF9EE] bg-paper-dots flex items-center justify-center px-4 py-12">
+        <form
+          onSubmit={handleUnlock}
+          className="sticker-lg w-full max-w-md rounded-[28px] bg-white p-6 sm:p-8 space-y-6"
+        >
+          <div className="space-y-2 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#1F1A17] bg-[#FFB800] shadow-[3px_3px_0_#1F1A17]">
+              <Lock className="h-7 w-7 text-[#1F1A17]" />
+            </span>
+            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#3B82F6] pt-1">
+              Authority Console
+            </p>
+            <h1 className="font-display text-3xl font-extrabold text-[#1F1A17]">
+              Admin Sign In
+            </h1>
+            <p className="text-sm font-medium text-[#1F1A17]/70">
+              Enter the Admin Password to manage vendor approvals and grievances.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="flex items-start gap-2 rounded-2xl border-2 border-[#1F1A17] bg-[#FEE2E2] px-4 py-3 text-sm font-bold text-[#991B1B]">
+              <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+              <span>{authError}</span>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="admin-password-input"
+              className="block text-sm font-extrabold text-[#1F1A17] mb-1.5"
+            >
+              Admin Password
+            </label>
+            <div className="relative">
+              <input
+                id="admin-password-input"
+                type={showPassword ? "text" : "password"}
+                value={passwordInput}
+                onChange={(e) => {
+                  setPasswordInput(e.target.value);
+                  if (authError) setAuthError(null);
+                }}
+                placeholder="Enter password"
+                autoComplete="current-password"
+                autoFocus
+                className="w-full rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] pl-4 pr-12 py-3 text-base font-semibold text-[#1F1A17] outline-none focus:bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-[#1F1A17]/70 hover:text-[#1F1A17] hover:bg-[#F6EEDB] transition-colors cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="sticker-btn w-full rounded-2xl bg-[#E85D04] py-3.5 text-base font-extrabold text-white cursor-pointer"
+          >
+            Unlock Admin Dashboard
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#FFF9EE] bg-paper-dots py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
@@ -197,15 +348,25 @@ export function AdminClient({
               Approve vendor carts and update grievance ticket status live.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={refreshAll}
-            disabled={syncing}
-            className="sticker-btn inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-extrabold text-[#1F1A17] cursor-pointer self-start sm:self-auto"
-          >
-            <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
-            Refresh Data
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={refreshAll}
+              disabled={syncing}
+              className="sticker-btn inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-extrabold text-[#1F1A17] cursor-pointer"
+            >
+              <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
+              Refresh Data
+            </button>
+            <button
+              type="button"
+              onClick={handleLock}
+              className="sticker-btn inline-flex items-center gap-2 rounded-2xl bg-[#FEE2E2] px-4 py-2.5 text-sm font-extrabold text-[#991B1B] cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              Lock Admin
+            </button>
+          </div>
         </div>
 
         {/* KPI Cards */}
