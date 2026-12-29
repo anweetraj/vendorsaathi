@@ -1,0 +1,71 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Vendor {
+  id               String      @id @default(cuid())
+  vendorCode       String      @unique
+  fullName         String
+  phone            String
+  aadhaarLast4     String
+  stallName        String
+  category         String
+  zone             String
+  landmark         String?
+  operatingHours   String
+  yearsActive      Int         @default(1)
+  status           String      @default("PENDING")
+  svanidhiEligible Boolean     @default(true)
+  fssaiRegistered  Boolean     @default(false)
+  issuedAt         DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  grievances       Grievance[]
+
+  @@index([zone])
+  @@index([category])
+  @@index([status])
+}
+
+model Scheme {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  title           String
+  shortTitle      String
+  ministry        String
+  benefitHeadline String
+  summary         String
+  description     String
+  maxBenefit      String
+  category        String
+  active          Boolean  @default(true)
+  documents       String
+  questions       String
+  officialUrl     String?
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Grievance {
+  id             String   @id @default(cuid())
+  ticketCode     String   @unique
+  vendorName     String
+  vendorCode     String?
+  vendorId       String?
+  vendor         Vendor?  @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  zone           String
+  category       String
+  description    String
+  status         String   @default("OPEN")
+  resolutionNote String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status])
+  @@index([zone])
+}

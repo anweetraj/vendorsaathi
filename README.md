@@ -1,36 +1,109 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# VendorSaathi — Street Vendor Digital Registry & Support Portal
 
-## Getting Started
+A warm, friendly, neo-brutalist civic-tech web app for Indian cities (seeded with Bengaluru localities: **Jayanagar**, **Banashankari**, **KR Market**, **Malleswaram**, and **Indiranagar**). VendorSaathi pairs playful illustrated 3D-styled street carts (thelas) with printable QR Vendor ID cards, PM SVANidhi & welfare eligibility checks, live grievance tracking, and an admin approval dashboard—all running locally with SQLite & Prisma.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Architecture Overview
+
+```text
+┌────────────────────────────────────────────────────────────────┐
+│                  Next.js App Router (Frontend)                 │
+│  /  Landing & 3D ID Preview    /register  3-Step Wizard        │
+│  /directory  Search & Filters  /schemes   Eligibility Hub      │
+│  /grievances  Public Ledger    /admin     Authority Console    │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │  JSON / REST (Zod-validated)
+┌──────────────────────────────▼─────────────────────────────────┐
+│                Next.js Route Handlers (/api/*)                 │
+│  /api/stats  •  /api/vendors  •  /api/vendors/[id]             │
+│  /api/schemes  •  /api/grievances  •  /api/grievances/[id]     │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │  Prisma ORM
+┌──────────────────────────────▼─────────────────────────────────┐
+│                     SQLite (prisma/dev.db)                     │
+│  Vendor  •  Scheme  •  Grievance                               │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Tech Stack
+- **Framework**: Next.js 16 (App Router) + React 19 + TypeScript
+- **Styling**: Tailwind CSS v4 (`#0B0F19` obsidian showcase, `#F8FAFC` high-contrast surface, `#F59E0B` saffron/amber accent, `#10B981` emerald verified)
+- **Visual System**: Warm cream paper (`#FFF9EE`), deep espresso ink (`#1F1A17`), crisp `2px` borders with offset sticker drop-shadows (`4px 4px 0 #1F1A17`), Marigold (`#FFB800`), Mint Green (`#10B981`), Terracotta (`#E85D04`), and Sky Blue (`#3B82F6`)
+- **Typography**: `Bricolage Grotesque`, `Inter`, `JetBrains Mono` (via `next/font/google`)
+- **Motion & Illustrations**: Custom layered CSS 3D / SVG Indian thela illustrations with morphing category carts, gently rolling wheels, swaying lanterns, rising steam puffs, and `framer-motion` spring physics
+- **Icons**: `lucide-react`
+- **Database**: SQLite + Prisma ORM (`prisma/schema.prisma` + `prisma/seed.ts`)
+- **Validation**: `zod`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Database Schema Summary
 
-## Learn More
+| Model | Key Fields | Notes |
+| --- | --- | --- |
+| `Vendor` | `vendorCode` (`VND-BLR-2026-XXX`), `fullName`, `phone`, `aadhaarLast4`, `stallName`, `category`, `zone`, `landmark`, `operatingHours`, `yearsActive`, `status` (`PENDING` / `VERIFIED` / `REJECTED`), `svanidhiEligible`, `fssaiRegistered` | Indexed on `zone`, `category`, `status`. Aadhaar stores masked last 4 digits only. |
+| `Scheme` | `slug`, `title`, `shortTitle`, `ministry`, `benefitHeadline`, `maxBenefit`, `category`, `documents` (JSON), `questions` (JSON), `officialUrl` | Powers the Schemes Hub & interactive 3-question eligibility checker. |
+| `Grievance` | `ticketCode` (`GRV-XXX`), `vendorName`, `vendorCode`, `vendorId`, `zone`, `category`, `description`, `status` (`OPEN` / `IN_REVIEW` / `RESOLVED`), `resolutionNote` | Optional relation to `Vendor` when a matching Vendor ID is supplied. |
 
-To learn more about Next.js, take a look at the following resources:
+Seed script (`prisma/seed.ts`) loads **8 realistic Bengaluru street vendors**, **4 government schemes**, and **3 sample grievances** idempotently via `upsert`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## API Endpoints
 
-## Deploy on Vercel
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/stats` | Live DB impact counters and per-zone vendor counts |
+| `GET` | `/api/vendors` | List vendors (supports `?search=&category=&zone=&status=`) |
+| `POST` | `/api/vendors` | Validate & register vendor, generating unique `VND-BLR-2026-XXX` code |
+| `GET` | `/api/vendors/[id]` | Fetch single vendor by database `id` or `vendorCode` |
+| `PATCH` | `/api/vendors/[id]` | Update status (`VERIFIED`, `REJECTED`, `PENDING`) or details |
+| `DELETE` | `/api/vendors/[id]` | Remove vendor record |
+| `GET` | `/api/grievances` | List grievances (supports `?status=&category=&search=`) |
+| `POST` | `/api/grievances` | Submit grievance, generating unique `GRV-XXX` ticket code |
+| `GET` | `/api/grievances/[id]` | Fetch single grievance by `id` or `ticketCode` |
+| `PATCH` | `/api/grievances/[id]` | Update grievance status (`OPEN` / `IN_REVIEW` / `RESOLVED`) & `resolutionNote` |
+| `GET` | `/api/schemes` | List active government schemes with parsed eligibility questions & checklists |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+All write endpoints validate request bodies with **Zod** and return structured `400` / `404` / `500` JSON responses.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## 3-Step Local Setup
+
+```bash
+# 1. Install dependencies & configure environment
+cp .env.example .env
+npm install
+
+# 2. Initialize SQLite database & seed Bengaluru sample data
+npm run db:setup
+
+# 3. Start the development server
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+### Useful Scripts
+- `npm run db:setup` — Generates Prisma Client, pushes schema to `prisma/dev.db`, and runs `prisma/seed.ts`
+- `npm run db:seed` — Re-runs the idempotent seed script
+- `npm run build` — Compiles production Next.js bundle
+- `npm run start` — Serves the production build
+- `npm run lint` — Runs ESLint checks
+
+---
+
+## Key Features
+- **Interactive 3D Digital Vendor ID Card**: Mouse-tracking tilt, cursor-following metallic holographic sheen, and click-to-flip QR verification back with print-friendly layout (`Print / Save ID`).
+- **Multilingual Toggle (`EN | हिं | ಕನ್ನಡ`)**: Live navigation and hero copy switching in English, Hindi, and Kannada.
+- **Multi-Step Registration**: Guided 3-step form with inline Zod validation and real-time 3D card preview.
+- **Live Vendor Directory**: Real-time search, category/zone filter pills, Verified-only toggle, and modal ID inspector.
+- **Schemes Eligibility Hub**: 3-question interactive screening modal with instant verdict and document checklist.
+- **Transparent Grievance Ledger**: Public ticket tracking from `Open` → `In Review` → `Resolved`.
+- **Authority Dashboard (`/admin`)**: Instant vendor Approve/Reject and grievance status updates persisted to SQLite.
+
+---
+
+> Note: This application uses synthetic demonstration data seeded locally for civic-tech prototyping and is not an official BBMP or Government of India portal.
