@@ -30,6 +30,7 @@ function serializeVendor(v: {
   vendorCode: string;
   fullName: string;
   phone: string;
+  phoneVerified: boolean;
   aadhaarLast4: string;
   stallName: string;
   category: string;
@@ -38,6 +39,7 @@ function serializeVendor(v: {
   operatingHours: string;
   yearsActive: number;
   status: string;
+  rejectionReason: string | null;
   svanidhiEligible: boolean;
   fssaiRegistered: boolean;
   issuedAt: Date;
@@ -101,6 +103,7 @@ export async function getStats(): Promise<StatsDTO> {
         vendorCode: "",
         fullName: "",
         phone: "",
+        phoneVerified: false,
         aadhaarLast4: "",
         stallName: "",
         category: v.category,
@@ -109,6 +112,7 @@ export async function getStats(): Promise<StatsDTO> {
         operatingHours: "",
         yearsActive: 0,
         status: v.status,
+        rejectionReason: null,
         svanidhiEligible: true,
         fssaiRegistered: false,
         issuedAt: "",
@@ -192,6 +196,7 @@ export async function findVendorSafe(
 export async function createVendorSafe(input: {
   fullName: string;
   phone: string;
+  phoneVerified?: boolean;
   aadhaarLast4: string;
   stallName: string;
   category: string;
@@ -215,6 +220,7 @@ export async function createVendorSafe(input: {
         vendorCode,
         fullName: input.fullName,
         phone: input.phone,
+        phoneVerified: Boolean(input.phoneVerified),
         aadhaarLast4: input.aadhaarLast4,
         stallName: input.stallName,
         category: input.category,
@@ -224,6 +230,7 @@ export async function createVendorSafe(input: {
         yearsActive: input.yearsActive ?? 1,
         fssaiRegistered: input.fssaiRegistered ?? false,
         status: "PENDING",
+        rejectionReason: null,
         svanidhiEligible: true,
       },
     });
@@ -240,6 +247,8 @@ export async function updateVendorSafe(
     Pick<
       VendorDTO,
       | "status"
+      | "rejectionReason"
+      | "phoneVerified"
       | "svanidhiEligible"
       | "fssaiRegistered"
       | "stallName"
@@ -248,9 +257,20 @@ export async function updateVendorSafe(
     >
   >
 ): Promise<{ vendor: VendorDTO | null; source: "db" | "fallback" }> {
+  const normalizedPatch = { ...patch };
+  if (
+    normalizedPatch.status === "VERIFIED" ||
+    normalizedPatch.status === "PENDING"
+  ) {
+    normalizedPatch.rejectionReason = null;
+  }
+
   const client = getPrisma();
   if (!client) {
-    return { vendor: fallbackUpdateVendor(idOrCode, patch), source: "fallback" };
+    return {
+      vendor: fallbackUpdateVendor(idOrCode, normalizedPatch),
+      source: "fallback",
+    };
   }
   try {
     const existing = await client.vendor.findFirst({
@@ -260,18 +280,21 @@ export async function updateVendorSafe(
     });
     if (!existing) {
       return {
-        vendor: fallbackUpdateVendor(idOrCode, patch),
+        vendor: fallbackUpdateVendor(idOrCode, normalizedPatch),
         source: "fallback",
       };
     }
     const updated = await client.vendor.update({
       where: { id: existing.id },
-      data: patch,
+      data: normalizedPatch,
     });
     return { vendor: serializeVendor(updated), source: "db" };
   } catch (err) {
     console.warn("updateVendorSafe fallback:", err);
-    return { vendor: fallbackUpdateVendor(idOrCode, patch), source: "fallback" };
+    return {
+      vendor: fallbackUpdateVendor(idOrCode, normalizedPatch),
+      source: "fallback",
+    };
   }
 }
 

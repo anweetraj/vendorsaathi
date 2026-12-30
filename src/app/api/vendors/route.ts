@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
   const { vendor, source } = await createVendorSafe({
     fullName: parsed.data.fullName,
     phone: parsed.data.phone,
+    phoneVerified: parsed.data.phoneVerified ?? false,
     aadhaarLast4: parsed.data.aadhaarLast4,
     stallName: parsed.data.stallName,
     category: parsed.data.category,

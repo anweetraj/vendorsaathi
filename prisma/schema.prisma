@@ -12,6 +12,7 @@ model Vendor {
   vendorCode       String      @unique
   fullName         String
   phone            String
+  phoneVerified    Boolean     @default(false)
   aadhaarLast4     String
   stallName        String
   category         String
@@ -20,6 +21,7 @@ model Vendor {
   operatingHours   String
   yearsActive      Int         @default(1)
   status           String      @default("PENDING")
+  rejectionReason  String?
   svanidhiEligible Boolean     @default(true)
   fssaiRegistered  Boolean     @default(false)
   issuedAt         DateTime    @default(now())

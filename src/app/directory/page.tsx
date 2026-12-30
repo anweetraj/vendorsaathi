@@ -21,6 +21,7 @@ export default async function DirectoryPage({
 
   return (
     <DirectoryMarketClient
+      key={`${initialZone}|${initialCategory}|${initialSearch}`}
       initialVendors={initialVendors}
       initialZone={initialZone}
       initialCategory={initialCategory}

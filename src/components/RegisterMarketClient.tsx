@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Printer,
   AlertCircle,
+  ShieldCheck,
 } from "lucide-react";
 import {
   BENGALURU_ZONES,
@@ -44,15 +45,118 @@ export function RegisterMarketClient({
   const [phone, setPhone] = useState("");
   const [aadhaarLast4, setAadhaarLast4] = useState("");
 
+  // OTP Verification State
+  const [otpToken, setOtpToken] = useState<string | null>(null);
+  const [demoOtp, setDemoOtp] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Step 2
   const [stallName, setStallName] = useState("");
   const [category, setCategory] = useState<string>(validInitialCategory);
   const [zone, setZone] = useState<string>(BENGALURU_ZONES[0]);
   const [landmark, setLandmark] = useState("");
   const [operatingHours, setOperatingHours] = useState("07:00 AM – 07:00 PM");
+  const [yearsActive, setYearsActive] = useState("1");
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdVendor, setCreatedVendor] = useState<VendorDTO | null>(null);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
+
+  const handlePhoneChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 10);
+    if (digits !== phone) {
+      setPhone(digits);
+      // Reset OTP verification whenever the phone number changes
+      setPhoneVerified(false);
+      setOtpSent(false);
+      setOtpToken(null);
+      setDemoOtp(null);
+      setOtpInput("");
+      setOtpError(null);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setOtpError(null);
+    setError(null);
+    if (!/^[6-9]\d{9}$/.test(phone.trim())) {
+      setOtpError("Enter a valid 10-digit Indian mobile number starting with 6–9.");
+      return;
+    }
+
+    setOtpSending(true);
+    try {
+      const res = await fetch("/api/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phone.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpError(data.error || "Could not send OTP.");
+        return;
+      }
+      setOtpToken(data.token);
+      setDemoOtp(data.demoOtp ?? null);
+      setOtpSent(true);
+      setOtpInput("");
+      setPhoneVerified(false);
+      setResendCooldown(30);
+    } catch {
+      setOtpError("Network error while sending OTP. Please try again.");
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpError(null);
+    setError(null);
+    if (!otpToken) {
+      setOtpError("Please click Send OTP first.");
+      return;
+    }
+    if (!/^\d{6}$/.test(otpInput.trim())) {
+      setOtpError("Enter the 6-digit OTP code.");
+      return;
+    }
+
+    setOtpVerifying(true);
+    try {
+      const res = await fetch("/api/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: phone.trim(),
+          otp: otpInput.trim(),
+          token: otpToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verified) {
+        setOtpError(data.error || "Incorrect OTP. Please try again.");
+        return;
+      }
+      setPhoneVerified(true);
+      setOtpError(null);
+    } catch {
+      setOtpError("Network error while verifying OTP. Please try again.");
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
 
   const goStep2 = () => {
     setError(null);
@@ -62,6 +166,10 @@ export function RegisterMarketClient({
     }
     if (!/^[6-9]\d{9}$/.test(phone.trim())) {
       setError("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    if (!phoneVerified) {
+      setError("Please verify your mobile number using OTP before continuing.");
       return;
     }
     if (!/^\d{4}$/.test(aadhaarLast4.trim())) {
@@ -82,6 +190,11 @@ export function RegisterMarketClient({
       setError("Please provide your daily timings.");
       return;
     }
+    const yrs = Number(yearsActive);
+    if (!Number.isFinite(yrs) || yrs < 0 || yrs > 60) {
+      setError("Years operating must be between 0 and 60.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -91,13 +204,14 @@ export function RegisterMarketClient({
         body: JSON.stringify({
           fullName: fullName.trim(),
           phone: phone.trim(),
+          phoneVerified,
           aadhaarLast4: aadhaarLast4.trim(),
           stallName: stallName.trim(),
           category,
           zone,
           landmark: landmark.trim(),
           operatingHours: operatingHours.trim(),
-          yearsActive: 1,
+          yearsActive: Math.floor(yrs),
         }),
       });
       const data = await res.json();
@@ -181,9 +295,15 @@ export function RegisterMarketClient({
                 setStep(1);
                 setFullName("");
                 setPhone("");
+                setPhoneVerified(false);
+                setOtpSent(false);
+                setOtpToken(null);
+                setDemoOtp(null);
+                setOtpInput("");
                 setAadhaarLast4("");
                 setStallName("");
                 setLandmark("");
+                setYearsActive("1");
               }}
               className="text-sm font-bold text-[#E85D04] underline px-3 py-2 cursor-pointer"
             >
@@ -206,14 +326,14 @@ export function RegisterMarketClient({
             Register Your Cart
           </h1>
           <p className="text-base font-medium text-[#1F1A17]/75 mt-2">
-            Free digital ID card with QR code for your street stall.
+            Verify your mobile number via OTP and get a free printable QR ID card.
           </p>
         </div>
 
         {/* Clear 2-Step Indicator */}
         <div className="grid grid-cols-2 gap-3">
           {[
-            { num: 1, title: "Owner Details" },
+            { num: 1, title: "Owner & OTP Verify" },
             { num: 2, title: "Stall & Zone" },
           ].map((s) => {
             const active = step === s.num;
@@ -282,53 +402,130 @@ export function RegisterMarketClient({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
-                      Mobile Number *
+                {/* Mobile Number + OTP Verification Box */}
+                <div className="rounded-2xl border-2 border-[#1F1A17] bg-[#F6EEDB]/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-sm font-extrabold text-[#1F1A17]">
+                      Mobile Number (OTP Verification Required) *
                     </label>
-                    <div className="flex rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] overflow-hidden focus-within:bg-white">
-                      <span className="flex items-center px-3 font-mono text-sm font-bold border-r-2 border-[#1F1A17] bg-[#F6EEDB]">
+                    {phoneVerified && (
+                      <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#1F1A17] bg-[#10B981] px-2.5 py-0.5 text-xs font-extrabold text-white">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Verified
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="flex flex-1 rounded-2xl border-2 border-[#1F1A17] bg-white overflow-hidden">
+                      <span className="flex items-center px-3 font-mono text-sm font-bold border-r-2 border-[#1F1A17] bg-[#FFF9EE]">
                         +91
                       </span>
                       <input
                         type="tel"
                         maxLength={10}
                         value={phone}
-                        onChange={(e) =>
-                          setPhone(e.target.value.replace(/\D/g, ""))
-                        }
+                        onChange={(e) => handlePhoneChange(e.target.value)}
                         placeholder="9845012345"
                         className="w-full bg-transparent px-3.5 py-3 font-mono text-base font-semibold outline-none"
                       />
                     </div>
+                    {!phoneVerified && (
+                      <button
+                        type="button"
+                        disabled={otpSending || resendCooldown > 0}
+                        onClick={handleSendOtp}
+                        className="sticker-btn shrink-0 rounded-2xl bg-[#FFB800] px-5 py-3 text-sm font-extrabold text-[#1F1A17] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        {otpSending
+                          ? "Sending..."
+                          : resendCooldown > 0
+                          ? `Resend (${resendCooldown}s)`
+                          : otpSent
+                          ? "Resend OTP"
+                          : "Send OTP"}
+                      </button>
+                    )}
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
-                      Masked Aadhaar (Last 4 Digits) *
-                    </label>
-                    <div className="flex rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] overflow-hidden focus-within:bg-white">
-                      <span className="flex items-center px-3 font-mono text-xs font-bold border-r-2 border-[#1F1A17] bg-[#F6EEDB]">
-                        XXXX-
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={aadhaarLast4}
-                        onChange={(e) =>
-                          setAadhaarLast4(e.target.value.replace(/\D/g, ""))
-                        }
-                        placeholder="4821"
-                        className="w-full bg-transparent px-3.5 py-3 font-mono text-base font-semibold outline-none"
-                      />
+                  {otpSent && !phoneVerified && (
+                    <div className="space-y-2.5 pt-1">
+                      {demoOtp && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#1F1A17] bg-[#FEF3C7] px-3 py-2 text-xs font-bold text-[#1F1A17]">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ShieldCheck className="h-4 w-4 text-[#E85D04]" />
+                            Demo SMS OTP:{" "}
+                            <span className="font-mono text-sm font-extrabold tracking-widest text-[#E85D04]">
+                              {demoOtp}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setOtpInput(demoOtp)}
+                            className="underline font-extrabold text-[#1F1A17] cursor-pointer"
+                          >
+                            Auto-fill
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={otpInput}
+                          onChange={(e) => {
+                            setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                            if (otpError) setOtpError(null);
+                          }}
+                          placeholder="Enter 6-digit OTP"
+                          className="flex-1 rounded-2xl border-2 border-[#1F1A17] bg-white px-4 py-2.5 font-mono text-base font-bold tracking-[0.2em] outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={otpVerifying}
+                          onClick={handleVerifyOtp}
+                          className="sticker-btn shrink-0 rounded-2xl bg-[#10B981] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          {otpVerifying ? "Verifying..." : "Verify OTP"}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
+
+                  {otpError && (
+                    <p className="text-xs font-bold text-[#991B1B] flex items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      {otpError}
+                    </p>
+                  )}
                 </div>
-                <p className="text-xs font-medium text-[#1F1A17]/65">
-                  Privacy safe: we only store the last 4 digits of your Aadhaar number.
-                </p>
+
+                <div>
+                  <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
+                    Masked Aadhaar (Last 4 Digits) *
+                  </label>
+                  <div className="flex max-w-xs rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] overflow-hidden focus-within:bg-white">
+                    <span className="flex items-center px-3 font-mono text-xs font-bold border-r-2 border-[#1F1A17] bg-[#F6EEDB]">
+                      XXXX-XXXX-
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={aadhaarLast4}
+                      onChange={(e) =>
+                        setAadhaarLast4(e.target.value.replace(/\D/g, ""))
+                      }
+                      placeholder="4821"
+                      className="w-full bg-transparent px-3.5 py-3 font-mono text-base font-semibold outline-none"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-xs font-medium text-[#1F1A17]/65">
+                    Privacy safe: we only store the last 4 digits of your Aadhaar number.
+                  </p>
+                </div>
               </motion.div>
             ) : (
               <motion.div
@@ -389,7 +586,7 @@ export function RegisterMarketClient({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
                       Bengaluru Zone *
@@ -409,7 +606,7 @@ export function RegisterMarketClient({
 
                   <div>
                     <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
-                      Nearby Landmark (Optional)
+                      Nearby Landmark
                     </label>
                     <input
                       type="text"
@@ -417,6 +614,20 @@ export function RegisterMarketClient({
                       onChange={(e) => setLandmark(e.target.value)}
                       placeholder="Near BDA Complex"
                       className="w-full rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] px-3.5 py-3 text-sm font-semibold outline-none focus:bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-extrabold text-[#1F1A17] mb-1.5">
+                      Years Operating
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      value={yearsActive}
+                      onChange={(e) => setYearsActive(e.target.value)}
+                      className="w-full rounded-2xl border-2 border-[#1F1A17] bg-[#FFF9EE] px-3.5 py-3 font-mono text-sm font-semibold outline-none focus:bg-white"
                     />
                   </div>
                 </div>

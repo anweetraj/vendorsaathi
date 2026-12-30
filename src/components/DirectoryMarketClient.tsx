@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, MapPin, Clock3, IdCard, Plus, X } from "lucide-react";
+import { Search, MapPin, Clock3, IdCard, Plus, X, AlertTriangle, CheckCircle2 } from "lucide-react";
 import {
   BENGALURU_ZONES,
   VENDOR_CATEGORIES,
@@ -263,12 +263,27 @@ export function DirectoryMarketClient({
                       >
                         {v.category}
                       </span>
+                      {v.phoneVerified && (
+                        <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#1F1A17] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-bold text-[#065F46]">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Phone Verified
+                        </span>
+                      )}
                       {v.fssaiRegistered && (
-                        <span className="rounded-full border-2 border-[#1F1A17] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-bold">
+                        <span className="rounded-full border-2 border-[#1F1A17] bg-[#DBEAFE] px-2.5 py-0.5 text-[11px] font-bold">
                           FSSAI
                         </span>
                       )}
                     </div>
+
+                    {v.status === "REJECTED" && (
+                      <div className="mt-3 rounded-xl border-2 border-[#1F1A17] bg-[#FEE2E2] px-3 py-2 text-[11px] font-bold text-[#991B1B]">
+                        <span className="inline-flex items-center gap-1 uppercase text-[10px]">
+                          <AlertTriangle className="h-3 w-3" /> Rejected Reason:
+                        </span>{" "}
+                        {v.rejectionReason || "Please contact BBMP helpline 1533."}
+                      </div>
+                    )}
 
                     <div className="mt-4 pt-3 border-t-2 border-dashed border-[#1F1A17]/15 space-y-1.5 text-xs font-medium text-[#1F1A17]/80">
                       <div className="flex items-start gap-2">

@@ -17,6 +17,7 @@ export const createVendorSchema = z.object({
     .string()
     .trim()
     .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
+  phoneVerified: z.boolean().optional().default(false),
   aadhaarLast4: z
     .string()
     .trim()
@@ -41,6 +42,8 @@ export const createVendorSchema = z.object({
 export const updateVendorSchema = z
   .object({
     status: z.enum(VENDOR_STATUSES).optional(),
+    rejectionReason: z.string().trim().max(300).optional().nullable(),
+    phoneVerified: z.boolean().optional(),
     svanidhiEligible: z.boolean().optional(),
     fssaiRegistered: z.boolean().optional(),
     stallName: z.string().trim().min(2).max(80).optional(),
@@ -49,7 +52,37 @@ export const updateVendorSchema = z
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Provide at least one field to update",
-  });
+  })
+  .refine(
+    (data) => {
+      if (data.status === "REJECTED") {
+        return typeof data.rejectionReason === "string" && data.rejectionReason.trim().length >= 5;
+      }
+      return true;
+    },
+    {
+      message: "Please provide a rejection reason (at least 5 characters)",
+      path: ["rejectionReason"],
+    }
+  );
+
+export const sendOtpSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
+});
+
+export const verifyOtpSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit OTP code"),
+});
 
 export const createGrievanceSchema = z.object({
   vendorName: z

@@ -36,6 +36,7 @@ export interface VendorDTO {
   vendorCode: string;
   fullName: string;
   phone: string;
+  phoneVerified: boolean;
   aadhaarLast4: string;
   stallName: string;
   category: string;
@@ -44,6 +45,7 @@ export interface VendorDTO {
   operatingHours: string;
   yearsActive: number;
   status: string;
+  rejectionReason: string | null;
   svanidhiEligible: boolean;
   fssaiRegistered: boolean;
   issuedAt: string;

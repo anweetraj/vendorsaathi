@@ -38,7 +38,7 @@ export function IdCardModal({
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ type: "spring", stiffness: 280, damping: 24 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-xl rounded-[28px] border-[3px] border-[#1F1A17] bg-[#FFF9EE] p-5 sm:p-7 shadow-[8px_8px_0_#1F1A17]"
+            className="relative w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-[28px] border-[3px] border-[#1F1A17] bg-[#FFF9EE] p-5 sm:p-7 shadow-[8px_8px_0_#1F1A17]"
           >
             <button
               type="button"

@@ -2,7 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { MapPin, Clock3, Phone, ShieldCheck } from "lucide-react";
+import {
+  MapPin,
+  Clock3,
+  Phone,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react";
 import { formatDateShort, maskPhone, type VendorDTO } from "@/lib/constants";
 import { getCartStyle } from "@/lib/marketTheme";
 import { MiniCartAvatar, ThelaLogoIcon } from "./ThelaIllustrations";
@@ -11,6 +18,7 @@ import { VendorStatusPill } from "./StatusPill";
 export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
   const s = getCartStyle(vendor.category);
   const [qrUrl, setQrUrl] = useState("");
+  const isRejected = vendor.status === "REJECTED";
 
   useEffect(() => {
     let active = true;
@@ -21,6 +29,8 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
       stall: vendor.stallName,
       zone: vendor.zone,
       status: vendor.status,
+      phoneVerified: Boolean(vendor.phoneVerified),
+      rejectionReason: isRejected ? vendor.rejectionReason : undefined,
     });
     QRCode.toDataURL(payload, {
       width: 240,
@@ -35,14 +45,23 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
     return () => {
       active = false;
     };
-  }, [vendor.vendorCode, vendor.fullName, vendor.stallName, vendor.zone, vendor.status]);
+  }, [
+    vendor.vendorCode,
+    vendor.fullName,
+    vendor.stallName,
+    vendor.zone,
+    vendor.status,
+    vendor.phoneVerified,
+    vendor.rejectionReason,
+    isRejected,
+  ]);
 
   return (
     <div className="print-card rounded-3xl border-[3px] border-[#1F1A17] bg-white overflow-hidden shadow-[6px_6px_0_#1F1A17] max-w-[520px] w-full mx-auto">
       {/* Colorful Awning Top Banner */}
       <div
         className="px-5 py-4 border-b-[3px] border-[#1F1A17] flex items-center justify-between gap-3"
-        style={{ backgroundColor: s.body }}
+        style={{ backgroundColor: isRejected ? "#FEE2E2" : s.body }}
       >
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#1F1A17] bg-[#FFF9EE]">
@@ -53,7 +72,9 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
               VendorSaathi Digital ID
             </p>
             <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#1F1A17]/80">
-              BBMP • Certificate of Vending
+              {isRejected
+                ? "BBMP • Application Rejected"
+                : "BBMP • Certificate of Vending"}
             </p>
           </div>
         </div>
@@ -61,7 +82,25 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
       </div>
 
       {/* Main Card Body */}
-      <div className="p-5 sm:p-6 bg-[#FFF9EE] space-y-5">
+      <div className="p-5 sm:p-6 bg-[#FFF9EE] space-y-4">
+        {isRejected && (
+          <div className="rounded-2xl border-2 border-[#1F1A17] bg-[#FEE2E2] px-4 py-3 text-xs text-[#991B1B]">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold uppercase tracking-wide text-[11px]">
+                  Application Rejected
+                </p>
+                <p className="font-semibold mt-0.5 leading-snug">
+                  Reason:{" "}
+                  {vendor.rejectionReason ||
+                    "No reason provided by authority. Please contact BBMP helpline 1533."}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <MiniCartAvatar category={vendor.category} className="h-16 w-16" />
@@ -91,11 +130,25 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
             </div>
             <div className="flex items-center gap-2 text-[#1F1A17]">
               <Clock3 className="h-4 w-4 shrink-0 text-[#10B981]" />
-              <span className="font-medium">{vendor.operatingHours}</span>
+              <span className="font-medium">
+                {vendor.operatingHours} · {vendor.yearsActive} yr
+                {vendor.yearsActive === 1 ? "" : "s"}
+              </span>
             </div>
-            <div className="flex items-center gap-2 text-[#1F1A17]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[#1F1A17]">
               <Phone className="h-4 w-4 shrink-0 text-[#3B82F6]" />
-              <span className="font-mono font-semibold">{maskPhone(vendor.phone)}</span>
+              <span className="font-mono font-semibold">
+                {maskPhone(vendor.phone)}
+              </span>
+              {vendor.phoneVerified && (
+                <span
+                  title="Mobile number verified via OTP"
+                  className="inline-flex items-center gap-0.5 rounded-full border border-[#059669] bg-[#D1FAE5] px-1.5 py-0.5 text-[10px] font-bold text-[#065F46]"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  Verified
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 text-[#1F1A17]">
               <ShieldCheck className="h-4 w-4 shrink-0 text-[#1F1A17]" />
@@ -107,9 +160,16 @@ export function DigitalIdCard({ vendor }: { vendor: VendorDTO }) {
               <span className="rounded-full border-2 border-[#1F1A17] bg-[#FFB800] px-2 py-0.5 font-mono text-[10px] font-bold">
                 {vendor.category}
               </span>
-              <span className="rounded-full border-2 border-[#1F1A17] bg-[#D1FAE5] px-2 py-0.5 font-mono text-[10px] font-bold">
-                SVANidhi Ready
-              </span>
+              {!isRejected && vendor.svanidhiEligible && (
+                <span className="rounded-full border-2 border-[#1F1A17] bg-[#D1FAE5] px-2 py-0.5 font-mono text-[10px] font-bold">
+                  SVANidhi Ready
+                </span>
+              )}
+              {vendor.fssaiRegistered && (
+                <span className="rounded-full border-2 border-[#1F1A17] bg-[#DBEAFE] px-2 py-0.5 font-mono text-[10px] font-bold">
+                  FSSAI
+                </span>
+              )}
             </div>
           </div>
 

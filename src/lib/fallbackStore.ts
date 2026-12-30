@@ -183,6 +183,7 @@ function nextVendorCode(existing: Array<{ vendorCode: string }>): string {
 export function fallbackCreateVendor(input: {
   fullName: string;
   phone: string;
+  phoneVerified?: boolean;
   aadhaarLast4: string;
   stallName: string;
   category: string;
@@ -200,6 +201,7 @@ export function fallbackCreateVendor(input: {
     vendorCode,
     fullName: input.fullName,
     phone: input.phone,
+    phoneVerified: Boolean(input.phoneVerified),
     aadhaarLast4: input.aadhaarLast4,
     stallName: input.stallName,
     category: input.category,
@@ -208,6 +210,7 @@ export function fallbackCreateVendor(input: {
     operatingHours: input.operatingHours,
     yearsActive: input.yearsActive ?? 1,
     status: "PENDING",
+    rejectionReason: null,
     svanidhiEligible: true,
     fssaiRegistered: input.fssaiRegistered ?? false,
     issuedAt: now,
@@ -223,6 +226,8 @@ export function fallbackUpdateVendor(
     Pick<
       VendorDTO,
       | "status"
+      | "rejectionReason"
+      | "phoneVerified"
       | "svanidhiEligible"
       | "fssaiRegistered"
       | "stallName"
@@ -236,9 +241,16 @@ export function fallbackUpdateVendor(
     (v) => v.id === idOrCode || v.vendorCode === idOrCode
   );
   if (idx === -1) return null;
+  const nextRejectionReason =
+    patch.status === "VERIFIED" || patch.status === "PENDING"
+      ? null
+      : patch.rejectionReason !== undefined
+      ? patch.rejectionReason
+      : store.vendors[idx].rejectionReason;
   const updated: VendorDTO = {
     ...store.vendors[idx],
     ...patch,
+    rejectionReason: nextRejectionReason,
     updatedAt: new Date().toISOString(),
   };
   store.vendors[idx] = updated;
